@@ -1,0 +1,378 @@
+<!-- index.html — HMS Frontend (Vue + Bootstrap) with Register + Password Toggle (localStorage) -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hospital Management System</title>
+
+  <!-- Bootstrap CSS -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <!-- Bootstrap Icons -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
+
+  <!-- Vue 3 CDN -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <!-- Axios (for future API calls) -->
+  <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+
+  <style>
+.password-toggle {
+  position: absolute;
+  right: 12px;
+  top: 72.5%;
+  transform: translateY(-50%);
+  cursor: pointer;
+  color: #6c757d;
+  user-select: none;
+  font-size: 1.05rem;
+}
+    /* small responsive card width */
+    .auth-card { max-width: 720px; margin: 0 auto; }
+  </style>
+</head>
+<body class="bg-light">
+  <div id="app" class="container py-4">
+    <h2 class="text-center mb-4">🏥 Hospital Management System</h2>
+
+    <!-- Login / Register Card -->
+    <login-form v-if="!user.role" @login-success="setUser" class="mb-4"></login-form>
+
+    <!-- Dashboards -->
+    <admin-dashboard v-if="user.role === 'admin'" :user="user" @logout="logout"></admin-dashboard>
+    <doctor-dashboard v-if="user.role === 'doctor'" :user="user" @logout="logout"></doctor-dashboard>
+    <patient-dashboard v-if="user.role === 'patient'" :user="user" @logout="logout"></patient-dashboard>
+  </div>
+
+  <script>
+    const { createApp } = Vue;
+
+    const LoginForm = {
+      template: `
+        <div class="card p-4 shadow-sm auth-card">
+          <h4 class="text-center mb-3">{{ isRegister ? 'Register New Account' : 'Login' }}</h4>
+
+          <!-- LOGIN -->
+          <div v-if="!isRegister">
+            <div class="mb-3">
+              <label class="form-label">Username / Email</label>
+              <input v-model="username" class="form-control" placeholder="Enter username or email">
+            </div>
+
+            <div class="mb-3 position-relative">
+              <label class="form-label">Password</label>
+              <input :type="showPassword ? 'text' : 'password'" v-model="password" class="form-control" placeholder="Enter password">
+              <span class="password-toggle" @click="togglePassword" :title="showPassword ? 'Hide password' : 'Show password'">
+                <i :class="showPassword ? 'bi bi-eye-slash' : 'bi bi-eye'"></i>
+              </span>
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label">Role</label>
+              <select v-model="role" class="form-select">
+                <option value="admin">Admin</option>
+                <option value="doctor">Doctor</option>
+                <option value="patient">Patient</option>
+              </select>
+            </div>
+
+            <button class="btn btn-primary w-100 mb-2" @click="login">Login</button>
+            <p class="text-center text-muted">New User? <a href="#" @click.prevent="toggleForm">Register here</a></p>
+          </div>
+
+          <!-- REGISTER -->
+          <div v-else>
+            <div class="mb-3">
+              <label class="form-label">Full Name</label>
+              <input v-model="registerData.name" class="form-control" placeholder="Enter full name">
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label">Email</label>
+              <input type="email" v-model="registerData.email" class="form-control" placeholder="Enter email">
+            </div>
+
+            <div class="mb-3 position-relative">
+              <label class="form-label">Password</label>
+              <input :type="showPassword ? 'text' : 'password'" v-model="registerData.password" class="form-control" placeholder="Enter password">
+              <span class="password-toggle" @click="togglePassword" :title="showPassword ? 'Hide password' : 'Show password'">
+                <i :class="showPassword ? 'bi bi-eye-slash' : 'bi bi-eye'"></i>
+              </span>
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label">Contact Number</label>
+              <input v-model="registerData.contact" class="form-control" placeholder="Enter contact number">
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label">Role</label>
+              <select v-model="registerData.role" class="form-select">
+                <option value="patient">Patient</option>
+                <option value="doctor">Doctor</option>
+              </select>
+            </div>
+
+            <button class="btn btn-success w-100 mb-2" @click="register">Register</button>
+            <p class="text-center text-muted">Already registered? <a href="#" @click.prevent="toggleForm">Login here</a></p>
+          </div>
+        </div>
+      `,
+      data() {
+        return {
+          isRegister: false,
+          showPassword: false,
+          username: '',
+          password: '',
+          role: 'patient',
+          registerData: { name: '', email: '', password: '', contact: '', role: 'patient' },
+          users: [] // loaded from localStorage
+        };
+      },
+      created() {
+        // load users from localStorage, seed admin if missing
+        const raw = localStorage.getItem('hms_users');
+        this.users = raw ? JSON.parse(raw) : [];
+
+        // seed admin account programmatically (one admin)
+        const adminExists = this.users.some(u => u.role === 'admin');
+        if (!adminExists) {
+          const admin = { id: Date.now(), name: 'Admin', email: 'admin@hms.local', password: 'admin123', contact: '', role: 'admin' };
+          this.users.push(admin);
+          this._save();
+        }
+      },
+      methods: {
+        toggleForm() {
+          this.isRegister = !this.isRegister;
+          this.clearFields();
+        },
+        togglePassword() {
+          this.showPassword = !this.showPassword;
+        },
+        _save() {
+          localStorage.setItem('hms_users', JSON.stringify(this.users));
+        },
+        clearFields() {
+          this.username = '';
+          this.password = '';
+          this.role = 'patient';
+          this.registerData = { name: '', email: '', password: '', contact: '', role: 'patient' };
+          this.showPassword = false;
+        },
+        login() {
+          if (!this.username || !this.password || !this.role) {
+            alert('Please fill all fields');
+            return;
+          }
+
+          // allow login by email or name for demo
+          const found = this.users.find(u =>
+            (u.email === this.username || u.name === this.username) &&
+            u.password === this.password &&
+            u.role === this.role
+          );
+
+          // allow admin default (if user typed admin credentials)
+          if (this.role === 'admin' && (this.username === 'admin' || this.username === 'admin@hms.local') && this.password === 'admin123') {
+            this.$emit('login-success', { username: 'Admin', role: 'admin' });
+            return;
+          }
+
+          if (found) {
+            alert('Login successful');
+            this.$emit('login-success', { username: found.name || found.email, role: found.role });
+          } else {
+            alert('Invalid credentials or user not found. If new, please register.');
+          }
+        },
+        register() {
+          const { name, email, password, contact, role } = this.registerData;
+          if (!name || !email || !password || !contact) {
+            alert('All fields are required');
+            return;
+          }
+          const exists = this.users.find(u => u.email === email);
+          if (exists) {
+            alert('User already exists. Please login.');
+            this.isRegister = false;
+            return;
+          }
+          const user = { id: Date.now(), name, email, password, contact, role };
+          this.users.push(user);
+          this._save();
+          alert('Registration successful! Use your email and password to login.');
+          this.isRegister = false;
+          this.clearFields();
+        }
+      }
+    };
+
+    const AdminDashboard = {
+      props: ['user'],
+      template: `
+        <div class="card p-3 shadow-sm">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <h4>Admin Dashboard</h4>
+            <div>
+              <button class="btn btn-outline-secondary me-2" @click="dumpUsers">Seed/Show Users</button>
+              <button class="btn btn-outline-danger" @click="$emit('logout')">Logout</button>
+            </div>
+          </div>
+
+          <div class="card p-3 mb-3">
+            <h5>Add Doctor</h5>
+            <div class="row g-2">
+              <div class="col-md-5">
+                <input v-model="newDoctor.name" class="form-control" placeholder="Doctor Name">
+              </div>
+              <div class="col-md-5">
+                <input v-model="newDoctor.specialization" class="form-control" placeholder="Specialization">
+              </div>
+              <div class="col-md-2">
+                <button class="btn btn-success w-100" @click="addDoctor">Add</button>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <h5>All Doctors</h5>
+            <ul class="list-group">
+              <li v-for="doc in doctors" :key="doc.id" class="list-group-item d-flex justify-content-between align-items-center">
+                <div>{{ doc.name }} <small class="text-muted">- {{ doc.specialization }}</small></div>
+                <div><button class="btn btn-sm btn-danger" @click="removeDoctor(doc.id)">Remove</button></div>
+              </li>
+            </ul>
+          </div>
+        </div>
+      `,
+      data() {
+        return {
+          doctors: [
+            { id: 1, name: 'Dr. Arjun', specialization: 'Cardiology' },
+            { id: 2, name: 'Dr. Meera', specialization: 'Dermatology' }
+          ],
+          newDoctor: { name: '', specialization: '' }
+        };
+      },
+      methods: {
+        addDoctor() {
+          if (!this.newDoctor.name || !this.newDoctor.specialization) {
+            alert('Fill all fields');
+            return;
+          }
+          this.doctors.push({ id: Date.now(), ...this.newDoctor });
+          this.newDoctor = { name: '', specialization: '' };
+        },
+        removeDoctor(id) {
+          this.doctors = this.doctors.filter(d => d.id !== id);
+        },
+        dumpUsers() {
+          const raw = localStorage.getItem('hms_users') || '[]';
+          alert('Users in localStorage:\\n' + raw);
+        }
+      }
+    };
+
+    const DoctorDashboard = {
+      props: ['user'],
+      template: `
+        <div class="card p-3 shadow-sm">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <h4>Doctor Dashboard</h4>
+            <button class="btn btn-outline-danger" @click="$emit('logout')">Logout</button>
+          </div>
+          <div>
+            <h5>Today's Appointments</h5>
+            <ul class="list-group">
+              <li v-for="appt in appointments" :key="appt.id" class="list-group-item">
+                {{ appt.patient }} - {{ appt.time }} - <strong>{{ appt.status }}</strong>
+              </li>
+            </ul>
+          </div>
+        </div>
+      `,
+      data() {
+        return {
+          appointments: [
+            { id: 1, patient: 'Ravi', time: '10:00 AM', status: 'Booked' },
+            { id: 2, patient: 'Kumar', time: '11:30 AM', status: 'Completed' }
+          ]
+        };
+      }
+    };
+
+    const PatientDashboard = {
+      props: ['user'],
+      template: `
+        <div class="card p-3 shadow-sm">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <h4>Patient Dashboard</h4>
+            <button class="btn btn-outline-danger" @click="$emit('logout')">Logout</button>
+          </div>
+
+          <div class="card p-3 mb-3">
+            <h5>Book Appointment</h5>
+            <div class="row g-2">
+              <div class="col-md-7">
+                <select v-model="selectedDoctor" class="form-select">
+                  <option value="" disabled>Select doctor</option>
+                  <option v-for="doc in doctors" :value="doc.name">{{ doc.name }} ({{ doc.specialization }})</option>
+                </select>
+              </div>
+              <div class="col-md-5">
+                <input type="datetime-local" v-model="appointmentTime" class="form-control">
+              </div>
+            </div>
+            <div class="mt-2">
+              <button class="btn btn-success" @click="bookAppointment">Book</button>
+            </div>
+          </div>
+
+          <div>
+            <h5>Your Appointments</h5>
+            <ul class="list-group">
+              <li v-for="appt in appointments" :key="appt.id" class="list-group-item">
+                {{ appt.doctor }} - {{ appt.time }} - <strong>{{ appt.status }}</strong>
+              </li>
+            </ul>
+          </div>
+        </div>
+      `,
+      data() {
+        return {
+          doctors: [
+            { id: 1, name: 'Dr. Arjun', specialization: 'Cardiology' },
+            { id: 2, name: 'Dr. Meera', specialization: 'Dermatology' }
+          ],
+          appointments: [],
+          selectedDoctor: '',
+          appointmentTime: ''
+        };
+      },
+      methods: {
+        bookAppointment() {
+          if (!this.selectedDoctor || !this.appointmentTime) {
+            alert('Select doctor and time');
+            return;
+          }
+          this.appointments.push({ id: Date.now(), doctor: this.selectedDoctor, time: this.appointmentTime, status: 'Booked' });
+          this.selectedDoctor = '';
+          this.appointmentTime = '';
+        }
+      }
+    };
+
+    createApp({
+      components: { LoginForm, AdminDashboard, DoctorDashboard, PatientDashboard },
+      data() {
+        return { user: { role: null } };
+      },
+      methods: {
+        setUser(user) { this.user = user; },
+        logout() { this.user = { role: null }; }
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>
